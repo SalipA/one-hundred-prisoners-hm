@@ -2,6 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Язык (authoritative)
+
+- Все диалоги с пользователем ведутся **на русском языке**.
+- Тексты всех создаваемых и изменяемых файлов (спецификации, README, комментарии,
+  сообщения коммитов, UI-строки) пишутся **на русском языке**.
+
 ## Project intent
 
 An interactive, browser-based **8-bit-style simulation** of the *100 prisoners problem*
