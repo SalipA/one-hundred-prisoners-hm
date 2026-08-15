@@ -162,6 +162,31 @@
     .chip.fail  { background: var(--accent-2); }
     .chip.ok    { background: var(--ok); }
 
+    /* ---- Блоки описания алгоритмов ---- */
+    .algo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 640px) { .algo-grid { grid-template-columns: 1fr; } }
+    .algo {
+      background: var(--panel-2);
+      border: 3px solid var(--line);
+      box-shadow: inset 0 0 0 2px #000;
+      padding: 12px;
+      transition: border-color 0.15s;
+    }
+    .algo h3 {
+      margin: 0 0 10px;
+      font-size: 10px;
+      line-height: 1.4;
+      color: var(--ink-dim);
+      text-shadow: 1px 1px 0 #000;
+    }
+    .algo p { margin: 0; font-size: 8px; line-height: 1.9; color: var(--ink-dim); }
+    .algo .odds { color: var(--ink); }
+    .algo.active p { color: var(--ink); }
+    .algo.cycles.active { border-color: var(--accent); }
+    .algo.cycles.active h3, .algo.cycles.active .odds { color: var(--accent); }
+    .algo.random.active { border-color: var(--accent-2); }
+    .algo.random.active h3, .algo.random.active .odds { color: var(--accent-2); }
+
     footer.note {
       font-size: 8px;
       color: var(--ink-dim);
@@ -223,6 +248,27 @@
             <input type="range" id="runsSlider" min="100" max="10000" step="100" value="1000">
           </label>
         </div>
+      </div>
+    </section>
+
+    <!-- Описание алгоритмов -->
+    <section class="frame" aria-label="Описание алгоритмов">
+      <div class="algo-grid">
+        <article class="algo cycles" id="algoCycles">
+          <h3>СТРАТЕГИЯ ЦИКЛОВ</h3>
+          <p>Узник открывает ящик со своим номером, читает найденный внутри номер и идёт
+          к ящику с этим номером — и так по цепочке. Путь всегда образует цикл перестановки,
+          поэтому свой номер находится не позже, чем за длину цикла. Спасаются все, если в
+          раскладке нет ни одного цикла длиннее N/2.
+          <span class="odds">Шанс при 100 узниках ≈ 31%.</span></p>
+        </article>
+        <article class="algo random" id="algoRandom">
+          <h3>СЛЕПОЙ ПЕРЕБОР</h3>
+          <p>Узник открывает N/2 случайных ящиков наугад, без всякой связи между открытиями.
+          Шанс одного найти свой номер — ровно 1/2, но спастись должны все разом, поэтому
+          вероятности перемножаются: (1/2) в степени N.
+          <span class="odds">Шанс при 100 узниках ≈ 0%.</span></p>
+        </article>
       </div>
     </section>
 
@@ -321,6 +367,36 @@
         return false;
       }
 
+      // План прогона для анимации: путь открытых ящиков по каждому узнику и исход.
+      // paths[p] = { prisoner, boxes:[индексы], found }. Чистая функция, без DOM.
+      function buildRunPlan(boxes, strategy, rng) {
+        rng = rng || Math.random;
+        const n = boxes.length;
+        const limit = Math.floor(n / 2);
+        const paths = [];
+        let failedPrisoner = -1;
+        for (let p = 0; p < n; p++) {
+          let opened, found;
+          if (strategy === 'random') {
+            opened = [];
+            found = false;
+            const idxs = Array.from({ length: n }, (_, i) => i);
+            for (let i = 0; i < limit; i++) {
+              const j = i + Math.floor(rng() * (n - i));
+              const t = idxs[i]; idxs[i] = idxs[j]; idxs[j] = t;
+              opened.push(idxs[i]);
+              if (boxes[idxs[i]] === p) { found = true; break; }
+            }
+          } else {
+            opened = followCycles(boxes, p, limit);
+            found = boxes[opened[opened.length - 1]] === p;
+          }
+          paths.push({ prisoner: p, boxes: opened, found: found });
+          if (!found && failedPrisoner === -1) failedPrisoner = p;
+        }
+        return { limit: limit, paths: paths, success: failedPrisoner === -1, failedPrisoner: failedPrisoner };
+      }
+
       // Один прогон для готовой раскладки: спаслись ли все узники.
       function runOnce(boxes, strategy, rng) {
         rng = rng || Math.random;
@@ -360,6 +436,7 @@
         followCycles: followCycles,
         prisonerSurvivesCycles: prisonerSurvivesCycles,
         prisonerSurvivesRandom: prisonerSurvivesRandom,
+        buildRunPlan: buildRunPlan,
         runOnce: runOnce,
         simulate: simulate,
         monteCarlo: monteCarlo
@@ -368,7 +445,7 @@
     // ==CORE-END==
     window.Sim = Sim;
 
-    // ---- Каркас: ссылки на DOM-узлы. Игровая логика добавляется на этапах 2-5. ----
+    // ---- Ссылки на DOM-узлы. ----
     const ui = {
       canvas:   document.getElementById('stage'),
       startBtn: document.getElementById('startBtn'),
@@ -382,21 +459,175 @@
       nVal:     document.getElementById('nVal'),
       runsVal:  document.getElementById('runsVal'),
       speedVal: document.getElementById('speedVal'),
+      algoCycles: document.getElementById('algoCycles'),
+      algoRandom: document.getElementById('algoRandom'),
     };
 
-    // Живое отображение значений слайдеров (только индикация, без логики симуляции).
-    ui.nSlider.addEventListener('input',     () => { ui.nVal.textContent    = ui.nSlider.value; });
-    ui.runsSlider.addEventListener('input',  () => { ui.runsVal.textContent = ui.runsSlider.value; });
-    ui.speedSlider.addEventListener('input', () => { ui.speedVal.textContent= ui.speedSlider.value; });
+    // Подсветка блока с описанием активной стратегии.
+    function updateAlgoHighlight() {
+      ui.algoCycles.classList.toggle('active', anim.strategy === 'cycles');
+      ui.algoRandom.classList.toggle('active', anim.strategy === 'random');
+    }
 
-    // Заглушка сцены: показать, что canvas жив.
+    // ---- Режим анимации одного прогона ----
     const ctx = ui.canvas.getContext('2d');
-    ctx.fillStyle = '#0d0b17';
-    ctx.fillRect(0, 0, ui.canvas.width, ui.canvas.height);
-    ctx.fillStyle = '#9a92c7';
-    ctx.font = '14px "Press Start 2P", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('СЦЕНА · ЭТАП 1', ui.canvas.width / 2, ui.canvas.height / 2);
+    const W = ui.canvas.width, H = ui.canvas.height, HUD_H = 46;
+
+    // Состояние анимации: idle → running ⇄ paused → done.
+    const anim = {
+      state: 'idle', n: 100, strategy: 'cycles',
+      boxes: null, plan: null, steps: [], cursor: 0, timer: null,
+    };
+
+    // Задержка между шагами из слайдера скорости (1..10 → 620..40 мс).
+    function stepDelay() {
+      const s = Number(ui.speedSlider.value);
+      return Math.round(620 - (s - 1) * (620 - 40) / 9);
+    }
+
+    function clearTimer() { if (anim.timer) { clearTimeout(anim.timer); anim.timer = null; } }
+
+    // Новый прогон: случайная раскладка, план и плоский список шагов (по одному ящику).
+    function newRun() {
+      clearTimer();
+      anim.n = Number(ui.nSlider.value);
+      anim.strategy = ui.strategySelect.value;
+      updateAlgoHighlight();
+      anim.boxes = Sim.makeLayout(anim.n);
+      anim.plan = Sim.buildRunPlan(anim.boxes, anim.strategy);
+      anim.steps = [];
+      const paths = anim.plan.paths;
+      for (let pi = 0; pi < paths.length; pi++) {
+        const pr = paths[pi];
+        for (let bi = 0; bi < pr.boxes.length; bi++) {
+          anim.steps.push({ pi: pi, box: pr.boxes[bi], found: pr.found && bi === pr.boxes.length - 1 });
+        }
+        if (!pr.found) break; // первый провалившийся узник — игра проиграна, дальше не идём
+      }
+      anim.cursor = 0;
+      anim.state = 'idle';
+      updateButtons();
+      render();
+    }
+
+    function gridDims(n) {
+      const cols = Math.ceil(Math.sqrt(n));
+      return { cols: cols, rows: Math.ceil(n / cols) };
+    }
+
+    function updateButtons() {
+      ui.startBtn.disabled = anim.state === 'running';
+      ui.pauseBtn.disabled = anim.state !== 'running';
+      ui.stepBtn.disabled  = anim.state === 'running' || anim.state === 'done';
+    }
+
+    // Отрисовка кадра по текущему положению курсора шагов.
+    function render() {
+      ctx.fillStyle = '#0d0b17';
+      ctx.fillRect(0, 0, W, H);
+
+      const steps = anim.steps, cursor = anim.cursor;
+      let currentPi = -1, currentBox = -1, foundBox = -1;
+      if (cursor > 0) { currentPi = steps[cursor - 1].pi; currentBox = steps[cursor - 1].box; }
+      const activeSet = new Set(), pastSet = new Set();
+      for (let k = 0; k < cursor; k++) {
+        const st = steps[k];
+        if (st.pi === currentPi) { activeSet.add(st.box); if (st.found) foundBox = st.box; }
+        else pastSet.add(st.box);
+      }
+
+      // HUD.
+      ctx.fillStyle = '#221d38'; ctx.fillRect(0, 0, W, HUD_H);
+      ctx.fillStyle = '#4a3f7a'; ctx.fillRect(0, HUD_H - 2, W, 2);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = '10px "Press Start 2P", monospace';
+      ctx.fillStyle = '#ffcf3f';
+      ctx.fillText(anim.strategy === 'random' ? 'СЛЕПОЙ ПЕРЕБОР' : 'СТРАТЕГИЯ ЦИКЛОВ', 10, 15);
+      ctx.font = '9px "Press Start 2P", monospace';
+      let status, color = '#9a92c7';
+      if (anim.state === 'idle') {
+        status = 'Готово · нажмите СТАРТ';
+      } else if (anim.state === 'done') {
+        if (anim.plan.success) { status = 'УСПЕХ · спаслись все'; color = '#58e08a'; }
+        else { status = 'ПРОВАЛ · узник ' + (anim.plan.failedPrisoner + 1) + ' не нашёл номер'; color = '#ff5d6c'; }
+      } else {
+        status = 'Узник ' + (currentPi + 1) + '/' + anim.n + ' · открыто ' + activeSet.size + '/' + anim.plan.limit +
+          (anim.state === 'paused' ? ' · ПАУЗА' : '');
+      }
+      ctx.fillStyle = color; ctx.fillText(status, 10, 33);
+
+      // Сетка ящиков.
+      const dims = gridDims(anim.n), cols = dims.cols, rows = dims.rows;
+      const pad = 8, ox = pad, oy = HUD_H + pad;
+      const cw = (W - pad * 2) / cols, ch = (H - HUD_H - pad * 2) / rows;
+      const fs = Math.max(6, Math.min(12, Math.floor(ch * 0.28)));
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let i = 0; i < anim.n; i++) {
+        const c = i % cols, r = Math.floor(i / cols);
+        const bx = ox + c * cw + 2, by = oy + r * ch + 2, bw = cw - 4, bh = ch - 4;
+        let fill = '#181528', border = '#4a3f7a', txt = '#5b5488';
+        const opened = pastSet.has(i) || activeSet.has(i);
+        if (pastSet.has(i)) { fill = '#241f3d'; txt = '#9a92c7'; }
+        if (activeSet.has(i)) { fill = '#3a2f10'; border = '#ffcf3f'; txt = '#ffcf3f'; }
+        if (i === foundBox) { fill = '#123a20'; border = '#58e08a'; txt = '#58e08a'; }
+        if (i === currentBox) border = '#e7e3ff';
+        ctx.fillStyle = fill; ctx.fillRect(bx, by, bw, bh);
+        ctx.lineWidth = i === currentBox ? 3 : 2;
+        ctx.strokeStyle = border; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+        ctx.font = fs + 'px "Press Start 2P", monospace';
+        if (opened) { ctx.fillStyle = txt; ctx.fillText(String(anim.boxes[i] + 1), bx + bw / 2, by + bh / 2); }
+        else { ctx.fillStyle = '#3a3560'; ctx.fillText(String(i + 1), bx + bw / 2, by + bh / 2); }
+      }
+    }
+
+    function tick() {
+      if (anim.state !== 'running') return;
+      if (anim.cursor >= anim.steps.length) { finish(); return; }
+      anim.cursor++;
+      render();
+      if (anim.cursor >= anim.steps.length) { finish(); return; }
+      anim.timer = setTimeout(tick, stepDelay());
+    }
+
+    function play() {
+      if (anim.cursor >= anim.steps.length) newRun(); // после завершения — начать заново
+      anim.state = 'running';
+      updateButtons();
+      tick();
+    }
+
+    function finish() {
+      clearTimer();
+      anim.state = 'done';
+      updateButtons();
+      render();
+    }
+
+    // ---- Контролы ----
+    ui.startBtn.addEventListener('click', () => { if (anim.state !== 'running') play(); });
+    ui.pauseBtn.addEventListener('click', () => {
+      if (anim.state !== 'running') return;
+      clearTimer(); anim.state = 'paused'; updateButtons(); render();
+    });
+    ui.stepBtn.addEventListener('click', () => {
+      if (anim.state === 'running') return;
+      if (anim.state === 'done') newRun();
+      if (anim.cursor >= anim.steps.length) return;
+      anim.cursor++;
+      anim.state = anim.cursor >= anim.steps.length ? 'done' : 'paused';
+      updateButtons(); render();
+    });
+    ui.resetBtn.addEventListener('click', () => newRun());
+
+    // Слайдеры: индикация значений; N и стратегия сбрасывают прогон.
+    ui.nSlider.addEventListener('input',      () => { ui.nVal.textContent    = ui.nSlider.value; });
+    ui.nSlider.addEventListener('change',     () => newRun());
+    ui.runsSlider.addEventListener('input',   () => { ui.runsVal.textContent = ui.runsSlider.value; });
+    ui.speedSlider.addEventListener('input',  () => { ui.speedVal.textContent= ui.speedSlider.value; });
+    ui.strategySelect.addEventListener('change', () => newRun());
+
+    // Стартовое состояние: раскладка есть, ждём Старт.
+    newRun();
   </script>
 </body>
 </html>
