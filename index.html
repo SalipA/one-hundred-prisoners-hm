@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>100 узников · 8-бит симуляция</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    /* ---- Ретро-палитра (умеренный 8-бит) ---- */
+    :root {
+      --bg:        #14121f;
+      --panel:     #221d38;
+      --panel-2:   #2d2650;
+      --ink:       #e7e3ff;
+      --ink-dim:   #9a92c7;
+      --accent:    #ffcf3f; /* золото — стратегия циклов / успех */
+      --accent-2:  #ff5d6c; /* красный — провал / случайный перебор */
+      --ok:        #58e08a;
+      --line:      #4a3f7a;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Press Start 2P', 'Courier New', monospace;
+      /* пиксельный крест-фон */
+      background-image:
+        linear-gradient(transparent 0, transparent 15px, rgba(74,63,122,0.08) 16px),
+        linear-gradient(90deg, transparent 0, transparent 15px, rgba(74,63,122,0.08) 16px);
+      background-size: 16px 16px;
+      image-rendering: pixelated;
+    }
+
+    .wrap {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    header h1 {
+      font-size: 18px;
+      line-height: 1.5;
+      margin: 0 0 8px;
+      color: var(--accent);
+      text-shadow: 2px 2px 0 #000;
+    }
+    header p.sub {
+      font-size: 10px;
+      line-height: 1.8;
+      color: var(--ink-dim);
+      margin: 0 0 20px;
+    }
+
+    /* ---- Пиксельные рамки ---- */
+    .frame {
+      background: var(--panel);
+      border: 3px solid var(--line);
+      box-shadow: 0 4px 0 #000, inset 0 0 0 3px var(--panel-2);
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .stage-wrap { text-align: center; }
+    canvas#stage {
+      width: 100%;
+      max-width: 820px;
+      height: auto;
+      image-rendering: pixelated;
+      background: #0d0b17;
+      border: 3px solid var(--line);
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* ---- Панель контролов ---- */
+    .controls { display: grid; gap: 16px; }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .row.buttons { gap: 10px; }
+
+    button.btn {
+      font-family: inherit;
+      font-size: 10px;
+      color: var(--ink);
+      background: var(--panel-2);
+      border: 3px solid var(--line);
+      box-shadow: 0 3px 0 #000;
+      padding: 10px 12px;
+      cursor: pointer;
+    }
+    button.btn:hover { background: var(--line); }
+    button.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }
+    button.btn[disabled] { opacity: 0.45; cursor: not-allowed; box-shadow: 0 3px 0 #000; }
+
+    label.ctl {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 9px;
+      color: var(--ink-dim);
+      min-width: 160px;
+      flex: 1;
+    }
+    label.ctl .val { color: var(--accent); }
+
+    select#strategySelect {
+      font-family: inherit;
+      font-size: 9px;
+      color: var(--ink);
+      background: var(--panel-2);
+      border: 3px solid var(--line);
+      padding: 8px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      background: var(--panel-2);
+      border: 2px solid var(--line);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      background: var(--accent);
+      border: 2px solid #000;
+      cursor: pointer;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      background: var(--accent);
+      border: 2px solid #000;
+      cursor: pointer;
+    }
+
+    .legend {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 8px;
+      color: var(--ink-dim);
+      margin-top: 4px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .chip { width: 10px; height: 10px; border: 1px solid #000; display: inline-block; }
+    .chip.cycle { background: var(--accent); }
+    .chip.fail  { background: var(--accent-2); }
+    .chip.ok    { background: var(--ok); }
+
+    footer.note {
+      font-size: 8px;
+      color: var(--ink-dim);
+      line-height: 1.9;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>100 УЗНИКОВ · 100 ЯЩИКОВ</h1>
+      <p class="sub">Слепой перебор против стратегии циклов. Спастись должны все разом.</p>
+    </header>
+
+    <!-- Сцена симуляции -->
+    <section class="frame stage-wrap" aria-label="Сцена симуляции">
+      <canvas id="stage" width="820" height="420"></canvas>
+      <div class="legend">
+        <span><i class="chip cycle"></i> цикл / стратегия</span>
+        <span><i class="chip ok"></i> найден свой номер</span>
+        <span><i class="chip fail"></i> провал</span>
+      </div>
+    </section>
+
+    <!-- Панель управления -->
+    <section class="frame" aria-label="Управление">
+      <div class="controls">
+        <div class="row buttons">
+          <button class="btn" id="startBtn" type="button">▶ СТАРТ</button>
+          <button class="btn" id="pauseBtn" type="button">⏸ ПАУЗА</button>
+          <button class="btn" id="stepBtn"  type="button">⏭ ШАГ</button>
+          <button class="btn" id="resetBtn" type="button">⟲ СБРОС</button>
+        </div>
+
+        <div class="row">
+          <label class="ctl" for="strategySelect">
+            СТРАТЕГИЯ
+            <select id="strategySelect">
+              <option value="cycles">Стратегия циклов</option>
+              <option value="random">Слепой перебор</option>
+            </select>
+          </label>
+
+          <label class="ctl" for="speedSlider">
+            СКОРОСТЬ · <span class="val" id="speedVal">5</span>
+            <input type="range" id="speedSlider" min="1" max="10" step="1" value="5">
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="ctl" for="nSlider">
+            УЗНИКОВ N · <span class="val" id="nVal">100</span>
+            <input type="range" id="nSlider" min="2" max="100" step="2" value="100">
+          </label>
+
+          <label class="ctl" for="runsSlider">
+            ПРОГОНОВ · <span class="val" id="runsVal">1000</span>
+            <input type="range" id="runsSlider" min="100" max="10000" step="100" value="1000">
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <footer class="note">
+      Этап 1 · каркас UI. Логика симуляции подключается на следующих этапах.
+    </footer>
+  </div>
+
+  <script>
+    'use strict';
+    // ---- Каркас: ссылки на DOM-узлы. Игровая логика добавляется на этапах 2-5. ----
+    const ui = {
+      canvas:   document.getElementById('stage'),
+      startBtn: document.getElementById('startBtn'),
+      pauseBtn: document.getElementById('pauseBtn'),
+      stepBtn:  document.getElementById('stepBtn'),
+      resetBtn: document.getElementById('resetBtn'),
+      strategySelect: document.getElementById('strategySelect'),
+      nSlider:    document.getElementById('nSlider'),
+      runsSlider: document.getElementById('runsSlider'),
+      speedSlider:document.getElementById('speedSlider'),
+      nVal:     document.getElementById('nVal'),
+      runsVal:  document.getElementById('runsVal'),
+      speedVal: document.getElementById('speedVal'),
+    };
+
+    // Живое отображение значений слайдеров (только индикация, без логики симуляции).
+    ui.nSlider.addEventListener('input',     () => { ui.nVal.textContent    = ui.nSlider.value; });
+    ui.runsSlider.addEventListener('input',  () => { ui.runsVal.textContent = ui.runsSlider.value; });
+    ui.speedSlider.addEventListener('input', () => { ui.speedVal.textContent= ui.speedSlider.value; });
+
+    // Заглушка сцены: показать, что canvas жив.
+    const ctx = ui.canvas.getContext('2d');
+    ctx.fillStyle = '#0d0b17';
+    ctx.fillRect(0, 0, ui.canvas.width, ui.canvas.height);
+    ctx.fillStyle = '#9a92c7';
+    ctx.font = '14px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('СЦЕНА · ЭТАП 1', ui.canvas.width / 2, ui.canvas.height / 2);
+  </script>
+</body>
+</html>
