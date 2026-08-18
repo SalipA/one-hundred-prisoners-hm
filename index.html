@@ -645,10 +645,19 @@
       return { cols: cols, rows: Math.ceil(n / cols) };
     }
 
+    // Единая синхронизация доступности контролов по состояниям анимации и Monte-Carlo.
     function updateButtons() {
-      ui.startBtn.disabled = anim.state === 'running';
-      ui.pauseBtn.disabled = anim.state !== 'running';
-      ui.stepBtn.disabled  = anim.state === 'running' || anim.state === 'done';
+      const animRunning = anim.state === 'running';
+      const busy = animRunning || mc.running;      // идёт прогон — параметры трогать нельзя
+      ui.startBtn.disabled = busy;
+      ui.pauseBtn.disabled = !animRunning;
+      ui.stepBtn.disabled  = busy || anim.state === 'done';
+      ui.resetBtn.disabled = mc.running;
+      ui.nSlider.disabled       = busy;
+      ui.runsSlider.disabled    = busy;
+      ui.strategySelect.disabled = busy;
+      ui.mcRunBtn.disabled      = busy;
+      // Скорость доступна всегда — влияет только на текущую анимацию.
     }
 
     // Отрисовка кадра по текущему положению курсора шагов.
@@ -752,7 +761,7 @@
 
     // Слайдеры: индикация значений; N и стратегия сбрасывают прогон.
     ui.nSlider.addEventListener('input',      () => { ui.nVal.textContent    = ui.nSlider.value; });
-    ui.nSlider.addEventListener('change',     () => newRun());
+    ui.nSlider.addEventListener('change',     () => { newRun(); mcReset(); });
     ui.runsSlider.addEventListener('input',   () => { ui.runsVal.textContent = ui.runsSlider.value; });
     ui.speedSlider.addEventListener('input',  () => { ui.speedVal.textContent= ui.speedSlider.value; });
     ui.strategySelect.addEventListener('change', () => newRun());
@@ -769,6 +778,14 @@
       ui.randomStat.textContent = (rr * 100).toFixed(1) + '% (' + mc.rnd + '/' + mc.done + ')';
     }
 
+    // Сброс результатов Monte-Carlo: при смене N старые доли уже неактуальны.
+    function mcReset() {
+      if (mc.running) return;
+      mc.done = 0; mc.cyc = 0; mc.rnd = 0;
+      mcRender();
+      ui.mcProgress.textContent = 'Готово к прогону · N=' + Number(ui.nSlider.value);
+    }
+
     function mcTick() {
       if (!mc.running) return;
       const end = Math.min(mc.done + 200, mc.runs); // порция игр за кадр
@@ -780,7 +797,7 @@
       mcRender();
       if (mc.done >= mc.runs) {
         mc.running = false;
-        ui.mcRunBtn.disabled = false;
+        updateButtons();
         ui.mcProgress.textContent = 'Готово · ' + mc.runs + ' игр · N=' + mc.n;
         return;
       }
@@ -789,12 +806,12 @@
     }
 
     function mcStart() {
-      if (mc.running) return;
+      if (mc.running || anim.state === 'running') return;
       mc.running = true;
       mc.done = 0; mc.cyc = 0; mc.rnd = 0;
       mc.runs = Number(ui.runsSlider.value);
       mc.n = Number(ui.nSlider.value);
-      ui.mcRunBtn.disabled = true;
+      updateButtons();
       mcRender();
       mcTick();
     }
@@ -806,6 +823,7 @@
 
     // Стартовое состояние: раскладка есть, ждём Старт.
     newRun();
+    mcReset();
     resizeCanvas();
   </script>
 </body>
