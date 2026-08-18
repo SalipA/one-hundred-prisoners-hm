@@ -187,11 +187,79 @@
     .algo.random.active { border-color: var(--accent-2); }
     .algo.random.active h3, .algo.random.active .odds { color: var(--accent-2); }
 
-    footer.note {
+    /* ---- Секция Monte-Carlo ---- */
+    .mc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .mc-progress { font-size: 9px; color: var(--ink-dim); }
+    .mc-bars { display: grid; gap: 12px; }
+    .mc-row { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; }
+    .mc-label { font-size: 9px; }
+    .mc-label.cyc { color: var(--accent); }
+    .mc-label.rnd { color: var(--accent-2); }
+    .bar {
+      height: 22px;
+      background: #0d0b17;
+      border: 2px solid var(--line);
+      overflow: hidden;
+    }
+    .bar .fill { height: 100%; width: 0; transition: width 0.1s linear; }
+    .bar .fill.cyc { background: var(--accent); }
+    .bar .fill.rnd { background: var(--accent-2); }
+    .mc-val { font-size: 9px; color: var(--ink); min-width: 118px; text-align: right; }
+    .mc-desc {
+      margin: 0 0 16px;
       font-size: 8px;
-      color: var(--ink-dim);
       line-height: 1.9;
-      text-align: center;
+      color: var(--ink-dim);
+    }
+    .mc-desc b { color: var(--ink); }
+
+    /* ---- Раскладка (по умолчанию — вертикальный поток с прокруткой) ---- */
+    .layout { display: block; }
+    .col { display: block; }
+
+    /* ---- Десктоп: одна страница без прокрутки, две колонки ---- */
+    @media (min-width: 900px) and (min-height: 700px) {
+      body { overflow: hidden; }
+      .wrap {
+        height: 100vh;
+        max-width: 1200px;
+        padding: 14px 18px;
+        display: flex;
+        flex-direction: column;
+      }
+      header { margin-bottom: 10px; }
+      header h1 { font-size: 15px; margin: 0 0 6px; }
+      header p.sub { margin: 0; font-size: 8px; }
+
+      .layout {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+        gap: 16px;
+      }
+      .col { display: flex; flex-direction: column; gap: 16px; }
+      .frame { margin-bottom: 0; padding: 12px; }
+      .controls { gap: 12px; }
+
+      /* Сцена заполняет всю высоту левой колонки (backing-store Canvas ресайзится в JS). */
+      .col-left .stage-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+      .col-left .stage-wrap canvas#stage {
+        flex: 1; min-height: 0;
+        width: 100%; height: 100%;
+        max-width: none;
+      }
+      .col-left .legend { margin-top: 0; }
+
+      /* Правая колонка: описания растягиваются в столбец, Monte-Carlo прижат снизу. */
+      .col-right .algos { flex: 1; }
+      .col-right .algos .algo-grid {
+        height: 100%;
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+        gap: 16px;
+      }
+      .col-right .algo { display: flex; flex-direction: column; justify-content: center; }
     }
   </style>
 </head>
@@ -202,79 +270,107 @@
       <p class="sub">Слепой перебор против стратегии циклов. Спастись должны все разом.</p>
     </header>
 
-    <!-- Сцена симуляции -->
-    <section class="frame stage-wrap" aria-label="Сцена симуляции">
-      <canvas id="stage" width="820" height="420"></canvas>
-      <div class="legend">
-        <span><i class="chip cycle"></i> цикл / стратегия</span>
-        <span><i class="chip ok"></i> найден свой номер</span>
-        <span><i class="chip fail"></i> провал</span>
+    <main class="layout">
+      <div class="col col-left">
+        <!-- Сцена симуляции -->
+        <section class="frame stage-wrap" aria-label="Сцена симуляции">
+          <canvas id="stage" width="820" height="420"></canvas>
+          <div class="legend">
+            <span><i class="chip cycle"></i> цикл / стратегия</span>
+            <span><i class="chip ok"></i> найден свой номер</span>
+            <span><i class="chip fail"></i> провал</span>
+          </div>
+        </section>
+
+        <!-- Панель управления -->
+        <section class="frame" aria-label="Управление">
+          <div class="controls">
+            <div class="row buttons">
+              <button class="btn" id="startBtn" type="button">▶ СТАРТ</button>
+              <button class="btn" id="pauseBtn" type="button">⏸ ПАУЗА</button>
+              <button class="btn" id="stepBtn"  type="button">⏭ ШАГ</button>
+              <button class="btn" id="resetBtn" type="button">⟲ СБРОС</button>
+            </div>
+
+            <div class="row">
+              <label class="ctl" for="strategySelect">
+                СТРАТЕГИЯ
+                <select id="strategySelect">
+                  <option value="cycles">Стратегия циклов</option>
+                  <option value="random">Слепой перебор</option>
+                </select>
+              </label>
+
+              <label class="ctl" for="speedSlider">
+                СКОРОСТЬ · <span class="val" id="speedVal">5</span>
+                <input type="range" id="speedSlider" min="1" max="10" step="1" value="5">
+              </label>
+            </div>
+
+            <div class="row">
+              <label class="ctl" for="nSlider">
+                УЗНИКОВ N · <span class="val" id="nVal">100</span>
+                <input type="range" id="nSlider" min="2" max="100" step="2" value="100">
+              </label>
+
+              <label class="ctl" for="runsSlider">
+                ПРОГОНОВ · <span class="val" id="runsVal">1000</span>
+                <input type="range" id="runsSlider" min="100" max="10000" step="100" value="1000">
+              </label>
+            </div>
+          </div>
+        </section>
       </div>
-    </section>
 
-    <!-- Панель управления -->
-    <section class="frame" aria-label="Управление">
-      <div class="controls">
-        <div class="row buttons">
-          <button class="btn" id="startBtn" type="button">▶ СТАРТ</button>
-          <button class="btn" id="pauseBtn" type="button">⏸ ПАУЗА</button>
-          <button class="btn" id="stepBtn"  type="button">⏭ ШАГ</button>
-          <button class="btn" id="resetBtn" type="button">⟲ СБРОС</button>
-        </div>
+      <div class="col col-right">
+        <!-- Описание алгоритмов -->
+        <section class="frame algos" aria-label="Описание алгоритмов">
+          <div class="algo-grid">
+            <article class="algo cycles" id="algoCycles">
+              <h3>СТРАТЕГИЯ ЦИКЛОВ</h3>
+              <p>Узник открывает ящик со своим номером, читает найденный внутри номер и идёт
+              к ящику с этим номером — и так по цепочке. Путь всегда образует цикл перестановки,
+              поэтому свой номер находится не позже, чем за длину цикла. Спасаются все, если в
+              раскладке нет ни одного цикла длиннее N/2.
+              <span class="odds">Шанс при 100 узниках ≈ 31%.</span></p>
+            </article>
+            <article class="algo random" id="algoRandom">
+              <h3>СЛЕПОЙ ПЕРЕБОР</h3>
+              <p>Узник открывает N/2 случайных ящиков наугад, без всякой связи между открытиями.
+              Шанс одного найти свой номер — ровно 1/2, но спастись должны все разом, поэтому
+              вероятности перемножаются: (1/2) в степени N.
+              <span class="odds">Шанс при 100 узниках ≈ 0%.</span></p>
+            </article>
+          </div>
+        </section>
 
-        <div class="row">
-          <label class="ctl" for="strategySelect">
-            СТРАТЕГИЯ
-            <select id="strategySelect">
-              <option value="cycles">Стратегия циклов</option>
-              <option value="random">Слепой перебор</option>
-            </select>
-          </label>
-
-          <label class="ctl" for="speedSlider">
-            СКОРОСТЬ · <span class="val" id="speedVal">5</span>
-            <input type="range" id="speedSlider" min="1" max="10" step="1" value="5">
-          </label>
-        </div>
-
-        <div class="row">
-          <label class="ctl" for="nSlider">
-            УЗНИКОВ N · <span class="val" id="nVal">100</span>
-            <input type="range" id="nSlider" min="2" max="100" step="2" value="100">
-          </label>
-
-          <label class="ctl" for="runsSlider">
-            ПРОГОНОВ · <span class="val" id="runsVal">1000</span>
-            <input type="range" id="runsSlider" min="100" max="10000" step="100" value="1000">
-          </label>
-        </div>
+        <!-- Пакетный режим Monte-Carlo -->
+        <section class="frame" aria-label="Пакетный прогон Monte-Carlo">
+          <div class="mc-head">
+            <button class="btn" id="mcRunBtn" type="button">▷ ПРОГНАТЬ MONTE-CARLO</button>
+            <span class="mc-progress" id="mcProgress">Готово к прогону</span>
+          </div>
+          <p class="mc-desc">
+            <b>Метод Монте-Карло.</b> Один прогон ничего не говорит о шансах — сегодня повезло,
+            завтра нет. Поэтому вероятность оцениваем опытом: проигрываем тысячи независимых игр
+            (слайдер ПРОГОНОВ) при текущем N и считаем долю, в которой спаслись все узники.
+            Столбцы — доля успеха каждой стратегии, разрыв виден сразу.
+          </p>
+          <div class="mc-bars">
+            <div class="mc-row">
+              <span class="mc-label cyc">ЦИКЛЫ</span>
+              <div class="bar"><div class="fill cyc" id="cyclesFill"></div></div>
+              <span class="mc-val" id="cyclesStat">0.0% (0/0)</span>
+            </div>
+            <div class="mc-row">
+              <span class="mc-label rnd">ПЕРЕБОР</span>
+              <div class="bar"><div class="fill rnd" id="randomFill"></div></div>
+              <span class="mc-val" id="randomStat">0.0% (0/0)</span>
+            </div>
+          </div>
+        </section>
       </div>
-    </section>
-
-    <!-- Описание алгоритмов -->
-    <section class="frame" aria-label="Описание алгоритмов">
-      <div class="algo-grid">
-        <article class="algo cycles" id="algoCycles">
-          <h3>СТРАТЕГИЯ ЦИКЛОВ</h3>
-          <p>Узник открывает ящик со своим номером, читает найденный внутри номер и идёт
-          к ящику с этим номером — и так по цепочке. Путь всегда образует цикл перестановки,
-          поэтому свой номер находится не позже, чем за длину цикла. Спасаются все, если в
-          раскладке нет ни одного цикла длиннее N/2.
-          <span class="odds">Шанс при 100 узниках ≈ 31%.</span></p>
-        </article>
-        <article class="algo random" id="algoRandom">
-          <h3>СЛЕПОЙ ПЕРЕБОР</h3>
-          <p>Узник открывает N/2 случайных ящиков наугад, без всякой связи между открытиями.
-          Шанс одного найти свой номер — ровно 1/2, но спастись должны все разом, поэтому
-          вероятности перемножаются: (1/2) в степени N.
-          <span class="odds">Шанс при 100 узниках ≈ 0%.</span></p>
-        </article>
-      </div>
-    </section>
-
-    <footer class="note">
-      Этап 1 · каркас UI. Логика симуляции подключается на следующих этапах.
-    </footer>
+    </main>
   </div>
 
   <script>
@@ -428,6 +524,21 @@
         return ok / runs;
       }
 
+      // Monte-Carlo сразу по обеим стратегиям: счётчики успехов и доли для сравнения.
+      function monteCarloBoth(n, runs, rng) {
+        rng = rng || Math.random;
+        let c = 0, r = 0;
+        for (let i = 0; i < runs; i++) {
+          if (simulate(n, 'cycles', rng).success) c++;
+          if (simulate(n, 'random', rng).success) r++;
+        }
+        return {
+          runs: runs,
+          cycles: { success: c, rate: c / runs },
+          random: { success: r, rate: r / runs }
+        };
+      }
+
       return {
         mulberry32: mulberry32,
         makeLayout: makeLayout,
@@ -439,7 +550,8 @@
         buildRunPlan: buildRunPlan,
         runOnce: runOnce,
         simulate: simulate,
-        monteCarlo: monteCarlo
+        monteCarlo: monteCarlo,
+        monteCarloBoth: monteCarloBoth
       };
     })();
     // ==CORE-END==
@@ -461,6 +573,12 @@
       speedVal: document.getElementById('speedVal'),
       algoCycles: document.getElementById('algoCycles'),
       algoRandom: document.getElementById('algoRandom'),
+      mcRunBtn:   document.getElementById('mcRunBtn'),
+      mcProgress: document.getElementById('mcProgress'),
+      cyclesFill: document.getElementById('cyclesFill'),
+      randomFill: document.getElementById('randomFill'),
+      cyclesStat: document.getElementById('cyclesStat'),
+      randomStat: document.getElementById('randomStat'),
     };
 
     // Подсветка блока с описанием активной стратегии.
@@ -471,7 +589,19 @@
 
     // ---- Режим анимации одного прогона ----
     const ctx = ui.canvas.getContext('2d');
-    const W = ui.canvas.width, H = ui.canvas.height, HUD_H = 46;
+    const HUD_H = 46;
+
+    // Подгонка backing-store Canvas под фактический размер элемента (без искажений).
+    function resizeCanvas() {
+      const rect = ui.canvas.getBoundingClientRect();
+      const w = Math.max(240, Math.round(rect.width));
+      const h = Math.max(160, Math.round(rect.height));
+      if (ui.canvas.width !== w || ui.canvas.height !== h) {
+        ui.canvas.width = w;
+        ui.canvas.height = h;
+      }
+      render();
+    }
 
     // Состояние анимации: idle → running ⇄ paused → done.
     const anim = {
@@ -523,6 +653,7 @@
 
     // Отрисовка кадра по текущему положению курсора шагов.
     function render() {
+      const W = ui.canvas.width, H = ui.canvas.height;
       ctx.fillStyle = '#0d0b17';
       ctx.fillRect(0, 0, W, H);
 
@@ -626,8 +757,56 @@
     ui.speedSlider.addEventListener('input',  () => { ui.speedVal.textContent= ui.speedSlider.value; });
     ui.strategySelect.addEventListener('change', () => newRun());
 
+    // ---- Пакетный режим Monte-Carlo ----
+    const mc = { running: false, done: 0, runs: 0, n: 100, cyc: 0, rnd: 0, timer: null };
+
+    function mcRender() {
+      const cr = mc.done ? mc.cyc / mc.done : 0;
+      const rr = mc.done ? mc.rnd / mc.done : 0;
+      ui.cyclesFill.style.width = (cr * 100).toFixed(1) + '%';
+      ui.randomFill.style.width = (rr * 100).toFixed(1) + '%';
+      ui.cyclesStat.textContent = (cr * 100).toFixed(1) + '% (' + mc.cyc + '/' + mc.done + ')';
+      ui.randomStat.textContent = (rr * 100).toFixed(1) + '% (' + mc.rnd + '/' + mc.done + ')';
+    }
+
+    function mcTick() {
+      if (!mc.running) return;
+      const end = Math.min(mc.done + 200, mc.runs); // порция игр за кадр
+      for (let i = mc.done; i < end; i++) {
+        if (Sim.simulate(mc.n, 'cycles').success) mc.cyc++;
+        if (Sim.simulate(mc.n, 'random').success) mc.rnd++;
+      }
+      mc.done = end;
+      mcRender();
+      if (mc.done >= mc.runs) {
+        mc.running = false;
+        ui.mcRunBtn.disabled = false;
+        ui.mcProgress.textContent = 'Готово · ' + mc.runs + ' игр · N=' + mc.n;
+        return;
+      }
+      ui.mcProgress.textContent = 'Прогон ' + mc.done + '/' + mc.runs + ' · N=' + mc.n;
+      mc.timer = setTimeout(mcTick, 0);
+    }
+
+    function mcStart() {
+      if (mc.running) return;
+      mc.running = true;
+      mc.done = 0; mc.cyc = 0; mc.rnd = 0;
+      mc.runs = Number(ui.runsSlider.value);
+      mc.n = Number(ui.nSlider.value);
+      ui.mcRunBtn.disabled = true;
+      mcRender();
+      mcTick();
+    }
+
+    ui.mcRunBtn.addEventListener('click', mcStart);
+
+    // Адаптивная сцена: подгоняем Canvas под размер и перерисовываем при ресайзе окна.
+    window.addEventListener('resize', resizeCanvas);
+
     // Стартовое состояние: раскладка есть, ждём Старт.
     newRun();
+    resizeCanvas();
   </script>
 </body>
 </html>
