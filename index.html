@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Интерактивная 8-бит симуляция парадокса о 100 узниках и 100 ящиках: слепой перебор против стратегии циклов, разрыв шансов ≈31% против ≈0%.">
   <title>100 узников · 8-бит симуляция</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,6 +36,7 @@
         linear-gradient(90deg, transparent 0, transparent 15px, rgba(74,63,122,0.08) 16px);
       background-size: 16px 16px;
       image-rendering: pixelated;
+      overflow-x: hidden; /* страховка от горизонтальной прокрутки на узких экранах */
     }
 
     .wrap {
@@ -164,7 +166,20 @@
 
     /* ---- Блоки описания алгоритмов ---- */
     .algo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    @media (max-width: 640px) { .algo-grid { grid-template-columns: 1fr; } }
+
+    /* ---- Мобильные ширины: без горизонтальной прокрутки ---- */
+    @media (max-width: 640px) {
+      .algo-grid { grid-template-columns: 1fr; }
+      .wrap { padding: 16px 12px 32px; }
+      header h1 { font-size: 13px; line-height: 1.6; word-break: break-word; }
+      header p.sub { font-size: 9px; }
+      .legend { gap: 10px; font-size: 7px; }
+      button.btn { font-size: 9px; padding: 9px 10px; }
+      .row.buttons { gap: 8px; }
+      label.ctl { min-width: 120px; }
+      .mc-row { grid-template-columns: 72px 1fr auto; gap: 8px; }
+      .mc-val { min-width: 92px; font-size: 8px; }
+    }
     .algo {
       background: var(--panel-2);
       border: 3px solid var(--line);
@@ -205,6 +220,14 @@
     .bar .fill.cyc { background: var(--accent); }
     .bar .fill.rnd { background: var(--accent-2); }
     .mc-val { font-size: 9px; color: var(--ink); min-width: 118px; text-align: right; }
+    .mc-verdict {
+      margin: 14px 0 0;
+      font-size: 8px;
+      line-height: 1.9;
+      color: var(--ink-dim);
+    }
+    .mc-verdict b.cyc { color: var(--accent); }
+    .mc-verdict b.rnd { color: var(--accent-2); }
     .mc-desc {
       margin: 0 0 16px;
       font-size: 8px;
@@ -294,7 +317,7 @@
 
             <div class="row">
               <label class="ctl" for="strategySelect">
-                СТРАТЕГИЯ
+                СТРАТЕГИЯ · АНИМАЦИЯ
                 <select id="strategySelect">
                   <option value="cycles">Стратегия циклов</option>
                   <option value="random">Слепой перебор</option>
@@ -354,7 +377,7 @@
             <b>Метод Монте-Карло.</b> Один прогон ничего не говорит о шансах — сегодня повезло,
             завтра нет. Поэтому вероятность оцениваем опытом: проигрываем тысячи независимых игр
             (слайдер ПРОГОНОВ) при текущем N и считаем долю, в которой спаслись все узники.
-            Столбцы — доля успеха каждой стратегии, разрыв виден сразу.
+            Сравниваются <b>обе</b> стратегии сразу — независимо от переключателя выше.
           </p>
           <div class="mc-bars">
             <div class="mc-row">
@@ -368,6 +391,7 @@
               <span class="mc-val" id="randomStat">0.0% (0/0)</span>
             </div>
           </div>
+          <p class="mc-verdict" id="mcVerdict">Нажмите «ПРОГНАТЬ», чтобы сравнить стратегии на большой выборке.</p>
         </section>
       </div>
     </main>
@@ -579,6 +603,7 @@
       randomFill: document.getElementById('randomFill'),
       cyclesStat: document.getElementById('cyclesStat'),
       randomStat: document.getElementById('randomStat'),
+      mcVerdict:  document.getElementById('mcVerdict'),
     };
 
     // Подсветка блока с описанием активной стратегии.
@@ -784,6 +809,22 @@
       mc.done = 0; mc.cyc = 0; mc.rnd = 0;
       mcRender();
       ui.mcProgress.textContent = 'Готово к прогону · N=' + Number(ui.nSlider.value);
+      ui.mcVerdict.textContent = 'Нажмите «ПРОГНАТЬ», чтобы сравнить стратегии на большой выборке.';
+    }
+
+    // Итоговая строка: счёт по обеим стратегиям и пояснение нулевого результата перебора.
+    function mcVerdict() {
+      const runs = mc.runs;
+      const cp = (mc.cyc / runs * 100).toFixed(1);
+      const rp = (mc.rnd / runs * 100).toFixed(1);
+      let html = 'Спаслись все из ' + runs + ' игр: '
+        + '<b class="cyc">циклы — ' + mc.cyc + ' (' + cp + '%)</b>, '
+        + '<b class="rnd">перебор — ' + mc.rnd + ' (' + rp + '%)</b>.';
+      if (mc.rnd === 0) {
+        html += ' Ноль у перебора — не сбой: его шанс (1/2)^N при N=' + mc.n
+          + ' практически недостижим. Уменьшите N (2–6) — и столбец станет ненулевым.';
+      }
+      ui.mcVerdict.innerHTML = html;
     }
 
     function mcTick() {
@@ -799,6 +840,7 @@
         mc.running = false;
         updateButtons();
         ui.mcProgress.textContent = 'Готово · ' + mc.runs + ' игр · N=' + mc.n;
+        mcVerdict();
         return;
       }
       ui.mcProgress.textContent = 'Прогон ' + mc.done + '/' + mc.runs + ' · N=' + mc.n;
@@ -812,6 +854,7 @@
       mc.runs = Number(ui.runsSlider.value);
       mc.n = Number(ui.nSlider.value);
       updateButtons();
+      ui.mcVerdict.textContent = 'Идёт прогон…';
       mcRender();
       mcTick();
     }
