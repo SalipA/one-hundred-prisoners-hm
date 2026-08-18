@@ -187,6 +187,25 @@
     .algo.random.active { border-color: var(--accent-2); }
     .algo.random.active h3, .algo.random.active .odds { color: var(--accent-2); }
 
+    /* ---- Секция Monte-Carlo ---- */
+    .mc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .mc-progress { font-size: 9px; color: var(--ink-dim); }
+    .mc-bars { display: grid; gap: 12px; }
+    .mc-row { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; }
+    .mc-label { font-size: 9px; }
+    .mc-label.cyc { color: var(--accent); }
+    .mc-label.rnd { color: var(--accent-2); }
+    .bar {
+      height: 22px;
+      background: #0d0b17;
+      border: 2px solid var(--line);
+      overflow: hidden;
+    }
+    .bar .fill { height: 100%; width: 0; transition: width 0.1s linear; }
+    .bar .fill.cyc { background: var(--accent); }
+    .bar .fill.rnd { background: var(--accent-2); }
+    .mc-val { font-size: 9px; color: var(--ink); min-width: 118px; text-align: right; }
+
     footer.note {
       font-size: 8px;
       color: var(--ink-dim);
@@ -269,6 +288,26 @@
           вероятности перемножаются: (1/2) в степени N.
           <span class="odds">Шанс при 100 узниках ≈ 0%.</span></p>
         </article>
+      </div>
+    </section>
+
+    <!-- Пакетный режим Monte-Carlo -->
+    <section class="frame" aria-label="Пакетный прогон Monte-Carlo">
+      <div class="mc-head">
+        <button class="btn" id="mcRunBtn" type="button">▷ ПРОГНАТЬ MONTE-CARLO</button>
+        <span class="mc-progress" id="mcProgress">Готово к прогону</span>
+      </div>
+      <div class="mc-bars">
+        <div class="mc-row">
+          <span class="mc-label cyc">ЦИКЛЫ</span>
+          <div class="bar"><div class="fill cyc" id="cyclesFill"></div></div>
+          <span class="mc-val" id="cyclesStat">0.0% (0/0)</span>
+        </div>
+        <div class="mc-row">
+          <span class="mc-label rnd">ПЕРЕБОР</span>
+          <div class="bar"><div class="fill rnd" id="randomFill"></div></div>
+          <span class="mc-val" id="randomStat">0.0% (0/0)</span>
+        </div>
       </div>
     </section>
 
@@ -428,6 +467,21 @@
         return ok / runs;
       }
 
+      // Monte-Carlo сразу по обеим стратегиям: счётчики успехов и доли для сравнения.
+      function monteCarloBoth(n, runs, rng) {
+        rng = rng || Math.random;
+        let c = 0, r = 0;
+        for (let i = 0; i < runs; i++) {
+          if (simulate(n, 'cycles', rng).success) c++;
+          if (simulate(n, 'random', rng).success) r++;
+        }
+        return {
+          runs: runs,
+          cycles: { success: c, rate: c / runs },
+          random: { success: r, rate: r / runs }
+        };
+      }
+
       return {
         mulberry32: mulberry32,
         makeLayout: makeLayout,
@@ -439,7 +493,8 @@
         buildRunPlan: buildRunPlan,
         runOnce: runOnce,
         simulate: simulate,
-        monteCarlo: monteCarlo
+        monteCarlo: monteCarlo,
+        monteCarloBoth: monteCarloBoth
       };
     })();
     // ==CORE-END==
@@ -461,6 +516,12 @@
       speedVal: document.getElementById('speedVal'),
       algoCycles: document.getElementById('algoCycles'),
       algoRandom: document.getElementById('algoRandom'),
+      mcRunBtn:   document.getElementById('mcRunBtn'),
+      mcProgress: document.getElementById('mcProgress'),
+      cyclesFill: document.getElementById('cyclesFill'),
+      randomFill: document.getElementById('randomFill'),
+      cyclesStat: document.getElementById('cyclesStat'),
+      randomStat: document.getElementById('randomStat'),
     };
 
     // Подсветка блока с описанием активной стратегии.
@@ -625,6 +686,50 @@
     ui.runsSlider.addEventListener('input',   () => { ui.runsVal.textContent = ui.runsSlider.value; });
     ui.speedSlider.addEventListener('input',  () => { ui.speedVal.textContent= ui.speedSlider.value; });
     ui.strategySelect.addEventListener('change', () => newRun());
+
+    // ---- Пакетный режим Monte-Carlo ----
+    const mc = { running: false, done: 0, runs: 0, n: 100, cyc: 0, rnd: 0, timer: null };
+
+    function mcRender() {
+      const cr = mc.done ? mc.cyc / mc.done : 0;
+      const rr = mc.done ? mc.rnd / mc.done : 0;
+      ui.cyclesFill.style.width = (cr * 100).toFixed(1) + '%';
+      ui.randomFill.style.width = (rr * 100).toFixed(1) + '%';
+      ui.cyclesStat.textContent = (cr * 100).toFixed(1) + '% (' + mc.cyc + '/' + mc.done + ')';
+      ui.randomStat.textContent = (rr * 100).toFixed(1) + '% (' + mc.rnd + '/' + mc.done + ')';
+    }
+
+    function mcTick() {
+      if (!mc.running) return;
+      const end = Math.min(mc.done + 200, mc.runs); // порция игр за кадр
+      for (let i = mc.done; i < end; i++) {
+        if (Sim.simulate(mc.n, 'cycles').success) mc.cyc++;
+        if (Sim.simulate(mc.n, 'random').success) mc.rnd++;
+      }
+      mc.done = end;
+      mcRender();
+      if (mc.done >= mc.runs) {
+        mc.running = false;
+        ui.mcRunBtn.disabled = false;
+        ui.mcProgress.textContent = 'Готово · ' + mc.runs + ' игр · N=' + mc.n;
+        return;
+      }
+      ui.mcProgress.textContent = 'Прогон ' + mc.done + '/' + mc.runs + ' · N=' + mc.n;
+      mc.timer = setTimeout(mcTick, 0);
+    }
+
+    function mcStart() {
+      if (mc.running) return;
+      mc.running = true;
+      mc.done = 0; mc.cyc = 0; mc.rnd = 0;
+      mc.runs = Number(ui.runsSlider.value);
+      mc.n = Number(ui.nSlider.value);
+      ui.mcRunBtn.disabled = true;
+      mcRender();
+      mcTick();
+    }
+
+    ui.mcRunBtn.addEventListener('click', mcStart);
 
     // Стартовое состояние: раскладка есть, ждём Старт.
     newRun();
